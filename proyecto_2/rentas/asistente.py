@@ -136,12 +136,12 @@ def responder(mensaje):
             total = Herramienta.objects.count()
             respuesta = (
                 f"Contamos con {total} herramientas y kits de trabajo divididos en 6 categorías:\n\n"
-                "• Demolición y Construcción (rotomartillos, martillos demoledores)\n"
-                "• Carpintería (sierras circulares, lijadoras, kits completos)\n"
-                "• Plomería (bombas destapadoras, terrajas)\n"
-                "• Electricidad (multímetros, guías jalacables)\n"
-                "• Jardinería y Poda (desbrozadoras, motosierras)\n"
-                "• Pintura y Acabados (compresores, rodillos, pistolas)\n\n"
+                "• Demolición y Construcción (rotomartillo individual y kit completo)\n"
+                "• Carpintería (lijadora orbital y kit integral)\n"
+                "• Plomería (bomba destapadora y kit profesional)\n"
+                "• Electricidad (taladro percutor y kit completo)\n"
+                "• Jardinería y Poda (cortasetos y kit de poda)\n"
+                "• Pintura y Acabados (pistola de pintar y kit de acabados)\n\n"
                 "Puedes pedirme herramientas de alguna categoría en específico (por ejemplo: 'qué tienen de plomería') "
                 "o ver todo el inventario en la pestaña 'Catálogo'."
             )

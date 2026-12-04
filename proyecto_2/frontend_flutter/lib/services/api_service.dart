@@ -6,7 +6,18 @@ import '../models/recomendacion.dart';
 import '../models/renta.dart';
 
 class ApiService {
-  static String baseUrl = 'http://127.0.0.1:8000';
+  // En Web es 127.0.0.1, en Emulador Android es 10.0.2.2 para conectar al backend en la PC
+  static String _resolverBaseUrlPorDefecto() {
+    if (kIsWeb) {
+      return 'http://127.0.0.1:8000';
+    }
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:8000';
+    }
+    return 'http://127.0.0.1:8000';
+  }
+
+  static String baseUrl = _resolverBaseUrlPorDefecto();
 
   static void setBaseUrl(String newUrl) {
     baseUrl = newUrl.endsWith('/') ? newUrl.substring(0, newUrl.length - 1) : newUrl;
@@ -83,7 +94,7 @@ class ApiService {
         body: json.encode(rentaData),
       ).timeout(const Duration(seconds: 15));
 
-      if (response.statusCode == 201) {
+      if (response.statusCode == 201 || response.statusCode == 200) {
         final data = json.decode(utf8.decode(response.bodyBytes));
         return Renta.fromJson(data as Map<String, dynamic>);
       } else {
