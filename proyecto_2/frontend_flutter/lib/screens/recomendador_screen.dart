@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../models/recomendacion.dart';
 import '../models/renta.dart';
 import '../services/api_service.dart';
+import '../widgets/imagen_herramienta.dart';
 
 class RecomendadorScreen extends StatefulWidget {
   const RecomendadorScreen({super.key});
@@ -12,25 +12,93 @@ class RecomendadorScreen extends StatefulWidget {
 }
 
 class _RecomendadorScreenState extends State<RecomendadorScreen> {
-  String _tipoTrabajo = 'demolicion';
-  String _escalaTrabajo = 'remodelacion_media';
-  String _experiencia = 'intermedio';
-  int _duracionDias = 2;
-  String _areaTrabajo = 'interior';
+  static const List<Map<String, dynamic>> _categoriasFallback = [
+    {
+      'slug': 'construccion',
+      'nombre': 'Construcción y Demolición',
+      'subcategorias': [
+        {'slug': 'perforacion', 'nombre': 'Taladros y Rotomartillos'},
+        {'slug': 'demolicion', 'nombre': 'Demoledores'},
+      ],
+    },
+    {
+      'slug': 'carpinteria',
+      'nombre': 'Carpintería',
+      'subcategorias': [
+        {'slug': 'corte', 'nombre': 'Sierras y Corte'},
+        {'slug': 'lijado', 'nombre': 'Lijadoras'},
+      ],
+    },
+    {
+      'slug': 'jardineria',
+      'nombre': 'Jardinería',
+      'subcategorias': [
+        {'slug': 'poda', 'nombre': 'Cortasetos y Poda'},
+        {'slug': 'cesped', 'nombre': 'Podadoras y Desbrozadoras'},
+      ],
+    },
+    {
+      'slug': 'pintura',
+      'nombre': 'Pintura y Acabados',
+      'subcategorias': [
+        {'slug': 'aplicacion', 'nombre': 'Pistolas y Compresores'},
+        {'slug': 'preparacion', 'nombre': 'Preparación de Superficie'},
+      ],
+    },
+  ];
 
+  List<Map<String, dynamic>> _categorias = _categoriasFallback;
+  String _categoria = 'construccion';
+  String _subcategoria = 'perforacion';
+  String _intensidad = 'medio';
+  String _areaTrabajo = 'sin_corriente';
+  int _duracionDias = 2;
+  String _experiencia = 'intermedio';
+
+  final TextEditingController _diasController = TextEditingController(text: '2');
   final TextEditingController _clienteController = TextEditingController();
-  final TextEditingController _diasController =
-      TextEditingController(text: '2');
 
   bool _cargando = false;
   Recomendacion? _recomendacion;
-  String? _herramientaElegida;
   Renta? _rentaRegistrada;
   String _error = '';
   String? _errorDias;
   String? _errorCliente;
 
-  Future<void> _solicitarRecomendacion() async {
+  @override
+  void initState() {
+    super.initState();
+    _cargarCategorias();
+  }
+
+  Future<void> _cargarCategorias() async {
+    try {
+      final cats = await ApiService.getCategorias();
+      if (cats.isNotEmpty && mounted) {
+        setState(() {
+          _categorias = cats;
+          _categoria = cats.first['slug'] as String;
+          final subs = (cats.first['subcategorias'] as List?) ?? [];
+          if (subs.isNotEmpty) {
+            _subcategoria = (subs.first as Map)['slug'] as String;
+          }
+        });
+      }
+    } catch (_) {
+      // si aun no responde el server usa la lista de respaldo
+    }
+  }
+
+  List<Map<String, dynamic>> _subcategoriasActuales() {
+    final cat = _categorias.firstWhere(
+      (c) => c['slug'] == _categoria,
+      orElse: () => _categorias.first,
+    );
+    final subs = (cat['subcategorias'] as List?) ?? [];
+    return subs.map((s) => Map<String, dynamic>.from(s as Map)).toList();
+  }
+
+  Future<void> _pedirRecomendacion() async {
     final textoDias = _diasController.text.trim();
     if (textoDias.isEmpty) {
       setState(() {
@@ -41,10 +109,10 @@ class _RecomendadorScreenState extends State<RecomendadorScreen> {
     }
 
     final dias = int.tryParse(textoDias);
-    if (dias == null || dias < 1 || dias > 30) {
+    if (dias == null || dias <= 0 || dias > 30) {
       setState(() {
-        _errorDias = dias != null && dias > 30
-            ? 'El límite máximo es de 30 días'
+        _errorDias = (dias != null && dias > 30)
+            ? 'El máximo permitido son 30 días'
             : 'Debe ser al menos 1 día';
         _cargando = false;
       });
@@ -53,26 +121,23 @@ class _RecomendadorScreenState extends State<RecomendadorScreen> {
 
     setState(() {
       _errorDias = null;
-      _errorCliente = null;
       _duracionDias = dias;
       _cargando = true;
       _error = '';
       _rentaRegistrada = null;
     });
 
-    final payload = {
-      'tipo_trabajo': _tipoTrabajo,
-      'escala_trabajo': _escalaTrabajo,
-      'experiencia_usuario': _experiencia,
-      'duracion_dias': _duracionDias,
-      'area_trabajo': _areaTrabajo,
-    };
-
     try {
-      final res = await ApiService.pedirRecomendacion(payload);
+      final res = await ApiService.pedirRecomendacion({
+        'categoria': _categoria,
+        'subcategoria': _subcategoria,
+        'intensidad': _intensidad,
+        'area_trabajo': _areaTrabajo,
+        'duracion_dias': _duracionDias,
+        'experiencia_usuario': _experiencia,
+      });
       setState(() {
         _recomendacion = res;
-        _herramientaElegida = res.eleccion;
         _cargando = false;
       });
     } catch (e) {
@@ -84,14 +149,12 @@ class _RecomendadorScreenState extends State<RecomendadorScreen> {
   }
 
   Future<void> _confirmarRenta() async {
-    // Evitar doble clic accidental si ya se está procesando o ya se confirmó
     if (_cargando || _rentaRegistrada != null) return;
-    if (_recomendacion == null) return;
+    if (_recomendacion == null || _recomendacion!.herramientaId == null) return;
+
     final nombre = _clienteController.text.trim();
     if (nombre.isEmpty) {
-      setState(() {
-        _errorCliente = 'Por favor ingresa el nombre del cliente';
-      });
+      setState(() => _errorCliente = 'Por favor escribe tu nombre completo');
       return;
     }
 
@@ -101,22 +164,16 @@ class _RecomendadorScreenState extends State<RecomendadorScreen> {
       _error = '';
     });
 
-    final herramientaFinal = _herramientaElegida ?? _recomendacion!.eleccion;
-    final esKitFinal = herramientaFinal.toLowerCase().contains('kit');
-
-    final payload = {
-      'cliente_nombre': _clienteController.text.trim(),
-      'herramienta_sugerida': herramientaFinal,
-      'tipo_trabajo': _tipoTrabajo,
-      'duracion_dias': _duracionDias,
-      'es_kit': esKitFinal,
-      'confianza_modelo': _recomendacion!.confianza,
-      'corregido_por_reglas': _recomendacion!.corregidoPorReglas,
-      'motivo_regla': _recomendacion!.motivo,
-    };
-
     try {
-      final renta = await ApiService.registrarRenta(payload);
+      final renta = await ApiService.registrarRenta({
+        'cliente_nombre': nombre,
+        'herramienta_id': _recomendacion!.herramientaId,
+        'duracion_dias': _duracionDias,
+        'confianza_modelo': _recomendacion!.confianza,
+        'corregido_por_reglas': _recomendacion!.corregidoPorReglas,
+        'motivo_regla': _recomendacion!.motivo,
+      });
+
       setState(() {
         _rentaRegistrada = renta;
         _cargando = false;
@@ -132,35 +189,57 @@ class _RecomendadorScreenState extends State<RecomendadorScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Si ya se confirmó la renta, mostramos la vista oficial del folio/ticket para evitar duplicados
-            if (_rentaRegistrada != null)
-              _construirVistaExitoRenta()
-            else ...[
-              _construirFormularioTrabajo(),
-              if (_cargando)
-                const Padding(
-                  padding: EdgeInsets.all(24.0),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-              if (_error.isNotEmpty) _construirMensajeError(),
-              if (_recomendacion != null) ...[
-                _construirTarjetaRecomendacion(),
-                _construirRankingAlternativas(),
-                _construirConfirmacionRenta(),
-              ],
-            ],
-          ],
+      body: SelectionArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16.0),
+              child: _rentaRegistrada != null
+                  ? _construirVistaExitoRenta()
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _construirFormularioTrabajo(),
+                        const SizedBox(height: 16),
+                        if (_cargando)
+                          const Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(16.0),
+                              child: CircularProgressIndicator(),
+                            ),
+                          ),
+                        if (_error.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade50,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.red.shade200),
+                            ),
+                            child: Text(
+                              _error.replaceFirst('Exception: ', ''),
+                              style: TextStyle(color: Colors.red.shade800),
+                            ),
+                          ),
+                        if (_recomendacion != null) ...[
+                          _construirTarjetaRecomendacion(),
+                          const SizedBox(height: 16),
+                          if (_recomendacion!.herramientaId != null && _recomendacion!.stock > 0)
+                            _construirFormularioConfirmacion(),
+                        ],
+                      ],
+                    ),
+            ),
+          ),
         ),
       ),
     );
   }
 
   Widget _construirFormularioTrabajo() {
+    final subcategorias = _subcategoriasActuales();
+
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -170,132 +249,133 @@ class _RecomendadorScreenState extends State<RecomendadorScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Datos del trabajo',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              '1. Describe tu trabajo',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              initialValue: _tipoTrabajo,
-              decoration: const InputDecoration(labelText: 'Tipo de Trabajo'),
-              items: const [
-                DropdownMenuItem(value: 'demolicion', child: Text('Demolición')),
-                DropdownMenuItem(value: 'carpinteria', child: Text('Carpintería')),
-                DropdownMenuItem(value: 'plomeria', child: Text('Plomería')),
-                DropdownMenuItem(value: 'electricidad', child: Text('Electricidad')),
-                DropdownMenuItem(value: 'jardineria', child: Text('Jardinería y Poda')),
-                DropdownMenuItem(value: 'pintura', child: Text('Pintura y Acabados')),
-              ],
-              onChanged: (val) => setState(() => _tipoTrabajo = val!),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: _escalaTrabajo,
-              decoration: const InputDecoration(labelText: 'Escala del Trabajo'),
-              items: const [
-                DropdownMenuItem(value: 'reparacion_menor', child: Text('Reparación Menor (Casera)')),
-                DropdownMenuItem(value: 'remodelacion_media', child: Text('Remodelación Media')),
-                DropdownMenuItem(value: 'obra_mayor', child: Text('Obra Mayor (Pesada / Civil)')),
-              ],
-              onChanged: (val) => setState(() => _escalaTrabajo = val!),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: _experiencia,
-              decoration: const InputDecoration(labelText: 'Experiencia del Usuario'),
-              items: const [
-                DropdownMenuItem(value: 'principiante', child: Text('Principiante')),
-                DropdownMenuItem(value: 'intermedio', child: Text('Intermedio')),
-                DropdownMenuItem(value: 'profesional', child: Text('Profesional')),
-              ],
-              onChanged: (val) => setState(() => _experiencia = val!),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: _areaTrabajo,
-              decoration: const InputDecoration(labelText: 'Área de Trabajo'),
-              items: const [
-                DropdownMenuItem(value: 'interior', child: Text('Interior')),
-                DropdownMenuItem(value: 'exterior', child: Text('Exterior')),
-                DropdownMenuItem(value: 'taller', child: Text('Taller')),
-              ],
-              onChanged: (val) => setState(() => _areaTrabajo = val!),
-            ),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _diasController,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-              ],
-              decoration: InputDecoration(
-                labelText: 'Días de renta',
-                floatingLabelBehavior: FloatingLabelBehavior.always,
-                hintText: 'Ej. 3',
-                errorText: _errorDias,
-                border: const OutlineInputBorder(),
+              value: _categoria,
+              decoration: const InputDecoration(
+                labelText: 'Categoría',
+                border: OutlineInputBorder(),
               ),
+              items: _categorias
+                  .map((c) => DropdownMenuItem<String>(
+                        value: c['slug'] as String,
+                        child: Text(c['nombre'] as String),
+                      ))
+                  .toList(),
               onChanged: (val) {
-                if (val.isEmpty) {
+                if (val == null) return;
+                setState(() {
+                  _categoria = val;
+                  final nuevasSubs = _subcategoriasActuales();
+                  if (nuevasSubs.isNotEmpty) {
+                    _subcategoria = nuevasSubs.first['slug'] as String;
+                  }
+                  _recomendacion = null;
+                });
+              },
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: subcategorias.any((s) => s['slug'] == _subcategoria)
+                  ? _subcategoria
+                  : subcategorias.first['slug'] as String,
+              decoration: const InputDecoration(
+                labelText: 'Subcategoría (tipo de herramienta)',
+                border: OutlineInputBorder(),
+              ),
+              items: subcategorias
+                  .map((s) => DropdownMenuItem<String>(
+                        value: s['slug'] as String,
+                        child: Text(s['nombre'] as String),
+                      ))
+                  .toList(),
+              onChanged: (val) {
+                if (val != null) {
                   setState(() {
-                    _errorDias = null;
-                  });
-                  return;
-                }
-                final n = int.tryParse(val);
-                if (n == null || n > 30) {
-                  setState(() {
-                    _errorDias = 'El límite máximo es de 30 días';
-                  });
-                } else if (n < 1) {
-                  setState(() {
-                    _errorDias = 'Debe ser al menos 1 día';
-                  });
-                } else {
-                  setState(() {
-                    _errorDias = null;
-                    _duracionDias = n;
+                    _subcategoria = val;
+                    _recomendacion = null;
                   });
                 }
               },
             ),
             const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _intensidad,
+              decoration: const InputDecoration(
+                labelText: 'Intensidad / carga del trabajo',
+                border: OutlineInputBorder(),
+              ),
+              items: const [
+                DropdownMenuItem(value: 'ligero', child: Text('Ligero (arreglo puntual en casa)')),
+                DropdownMenuItem(value: 'medio', child: Text('Medio (remodelación / uso moderado)')),
+                DropdownMenuItem(value: 'pesado', child: Text('Pesado (obra ruda / uso continuo)')),
+              ],
+              onChanged: (val) => setState(() => _intensidad = val!),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _areaTrabajo,
+              decoration: const InputDecoration(
+                labelText: 'Condición del lugar',
+                border: OutlineInputBorder(),
+              ),
+              items: const [
+                DropdownMenuItem(value: 'interior_cerrado', child: Text('Interior cerrado (con enchufe, poca ventilación)')),
+                DropdownMenuItem(value: 'exterior_abierto', child: Text('Exterior abierto (con enchufe y ventilación)')),
+                DropdownMenuItem(value: 'sin_corriente', child: Text('Sin toma de corriente (altura / terreno abierto)')),
+              ],
+              onChanged: (val) => setState(() => _areaTrabajo = val!),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _diasController,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Días de renta (1-30)',
+                      border: const OutlineInputBorder(),
+                      errorText: _errorDias,
+                    ),
+                    onChanged: (_) {
+                      if (_errorDias != null) setState(() => _errorDias = null);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: _experiencia,
+                    decoration: const InputDecoration(
+                      labelText: 'Tu experiencia',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'principiante', child: Text('Principiante')),
+                      DropdownMenuItem(value: 'intermedio', child: Text('Intermedio')),
+                      DropdownMenuItem(value: 'profesional', child: Text('Profesional')),
+                    ],
+                    onChanged: (val) => setState(() => _experiencia = val!),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                icon: const Icon(Icons.psychology),
+                icon: const Icon(Icons.auto_awesome),
                 label: const Text('Consultar recomendación'),
                 style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                   backgroundColor: const Color(0xFFF96302),
                   foregroundColor: Colors.white,
                 ),
-                onPressed: _cargando ? null : _solicitarRecomendacion,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _construirMensajeError() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12.0),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.red.shade50,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.red.shade200),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.error_outline, color: Colors.red.shade700),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                _error.replaceFirst('Exception: ', ''),
-                style: TextStyle(color: Colors.red.shade900, fontSize: 13),
+                onPressed: _cargando ? null : _pedirRecomendacion,
               ),
             ),
           ],
@@ -305,19 +385,15 @@ class _RecomendadorScreenState extends State<RecomendadorScreen> {
   }
 
   Widget _construirTarjetaRecomendacion() {
+    final rec = _recomendacion!;
+    final sinStock = rec.herramientaId == null || rec.stock <= 0;
+
     return Card(
-      color: _recomendacion!.corregidoPorReglas
-          ? Colors.amber.shade50
-          : Colors.green.shade50,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(
-          color: _recomendacion!.corregidoPorReglas
-              ? Colors.amber.shade400
-              : Colors.green.shade400,
-          width: 2,
-        ),
-        borderRadius: BorderRadius.circular(12),
-      ),
+      elevation: 3,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      color: sinStock
+          ? Colors.red.shade50
+          : (rec.corregidoPorReglas ? Colors.amber.shade50 : Colors.green.shade50),
       child: Padding(
         padding: const EdgeInsets.all(16.0),
         child: Column(
@@ -326,385 +402,270 @@ class _RecomendadorScreenState extends State<RecomendadorScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Chip(
-                  avatar: Icon(
-                    _recomendacion!.corregidoPorReglas
-                        ? Icons.policy_outlined
-                        : Icons.check_circle_outline,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                  label: Text(
-                    _recomendacion!.corregidoPorReglas
-                        ? 'Ajuste de seguridad'
-                        : 'Sugerencia directa',
-                    style: const TextStyle(color: Colors.white, fontSize: 11),
-                  ),
-                  backgroundColor: _recomendacion!.corregidoPorReglas
-                      ? Colors.amber.shade800
-                      : Colors.green.shade700,
-                ),
                 Text(
-                  '${(_recomendacion!.confianza * 100).toInt()}% Confianza',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                  sinStock
+                      ? 'Sin stock en esta subcategoría'
+                      : (rec.corregidoPorReglas
+                          ? 'Ajustado por Seguridad / Stock'
+                          : 'Sugerencia Directa de IA'),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: sinStock
+                        ? Colors.red.shade900
+                        : (rec.corregidoPorReglas ? Colors.amber.shade900 : Colors.green.shade900),
+                  ),
+                ),
+                Chip(
+                  label: Text('${(rec.confianza * 100).toInt()}% confianza'),
+                  backgroundColor: Colors.white,
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final infoPrincipal = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      rec.eleccion,
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                    ),
+                    if (!sinStock) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '${rec.marca} · ${rec.gama} · ${rec.potencia} · ${rec.alimentacion}',
+                        style: TextStyle(fontSize: 13, color: Colors.grey.shade800, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Riesgo: ${rec.nivelRiesgo} | Stock: ${rec.stock} ud(s) | \$${rec.precioDia.toStringAsFixed(0)}/día | Depósito: \$${rec.depositoGarantia.toStringAsFixed(0)}',
+                        style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'EPP requerido/incluido: ${rec.eppRequerido}',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ],
+                );
+
+                if (sinStock) return infoPrincipal;
+
+                if (constraints.maxWidth >= 500) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ImagenHerramienta(assetPath: rec.assetImagen, size: 124, borderRadius: 12),
+                      const SizedBox(width: 16),
+                      Expanded(child: infoPrincipal),
+                    ],
+                  );
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: ImagenHerramienta(assetPath: rec.assetImagen, size: 140, borderRadius: 12),
+                    ),
+                    const SizedBox(height: 12),
+                    infoPrincipal,
+                  ],
+                );
+              },
+            ),
             const SizedBox(height: 8),
-            Text(
-              _recomendacion!.eleccion,
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-                color: Color(0xFF1E293B),
-              ),
-            ),
-            Text(
-              _recomendacion!.esKit
-                  ? 'Tipo: Kit Completo de Herramientas'
-                  : 'Tipo: Herramienta Individual',
-              style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
-            ),
-            if (_recomendacion!.corregidoPorReglas) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border(
-                    left: BorderSide(color: Colors.amber.shade800, width: 4),
-                  ),
-                ),
-                child: Text(
-                  _recomendacion!.motivo,
-                  style: TextStyle(
-                    color: Colors.brown.shade900,
-                    fontSize: 13,
-                    height: 1.3,
-                  ),
-                ),
+            Text(rec.motivo, style: const TextStyle(fontSize: 14)),
+            if (rec.corregidoPorReglas && rec.preferidoPorModelo.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                '(El modelo originalmente prefirió: ${rec.preferidoPorModelo})',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade700, fontStyle: FontStyle.italic),
               ),
             ],
+            const Divider(height: 24),
+            const Text(
+              'Ranking de alternativas en esta subcategoría:',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            ),
+            const SizedBox(height: 6),
+            ...rec.ranking.map((item) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      if (item.herramientaId > 0) ...[
+                        ImagenHerramienta(assetPath: item.assetImagen, size: 34, borderRadius: 6),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: Text(
+                          '${item.opcion} (Stock: ${item.stock}, \$${item.precioDia.toStringAsFixed(0)}/d)',
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                      Text(
+                        '${(item.confianza * 100).toInt()}%',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                )),
           ],
         ),
       ),
     );
   }
 
-  Widget _construirRankingAlternativas() {
-    if (_recomendacion!.ranking.isEmpty) return const SizedBox.shrink();
+  Widget _construirFormularioConfirmacion() {
+    final rec = _recomendacion!;
+    final totalEstimado = rec.precioDia * _duracionDias;
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 16.0),
-      child: Card(
-        elevation: 1,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Alternativas evaluadas por el recomendador',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+    return Card(
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '2. Confirmar apartado para recoger en sucursal',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Total $_duracionDias día(s): \$${totalEstimado.toStringAsFixed(2)} MXN + Depósito reembolsable en sucursal: \$${rec.depositoGarantia.toStringAsFixed(2)} MXN',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _clienteController,
+              decoration: InputDecoration(
+                labelText: 'Tu nombre completo',
+                border: const OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.person),
+                errorText: _errorCliente,
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Puedes confirmar la opción recomendada o seleccionar otra alternativa evaluada:',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-              ),
-              const SizedBox(height: 12),
-              ..._recomendacion!.ranking.map((item) {
-                final esSeleccionada = item.opcion == _herramientaElegida;
-                final porcentaje = (item.confianza * 100).toInt();
-
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: esSeleccionada ? const Color(0xFFFFF7ED) : Colors.grey.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: esSeleccionada ? const Color(0xFFF97316) : Colors.grey.shade300,
-                      width: esSeleccionada ? 1.5 : 1.0,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.opcion,
-                              style: TextStyle(
-                                fontWeight: esSeleccionada ? FontWeight.bold : FontWeight.w500,
-                                color: esSeleccionada ? const Color(0xFFC2410C) : Colors.black87,
-                              ),
-                            ),
-                            if (porcentaje > 0)
-                              Text(
-                                'Probabilidad calculada: $porcentaje%',
-                                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (esSeleccionada)
-                        Chip(
-                          label: const Text('Elegida para rentar',
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFFC2410C))),
-                          backgroundColor: const Color(0xFFFFEDD5),
-                          side: const BorderSide(color: Color(0xFFFDBA74)),
-                          padding: EdgeInsets.zero,
-                          visualDensity: VisualDensity.compact,
-                        )
-                      else
-                        TextButton(
-                          onPressed: () {
-                            setState(() {
-                              _herramientaElegida = item.opcion;
-                            });
-                          },
-                          style: TextButton.styleFrom(
-                            foregroundColor: const Color(0xFFEA580C),
-                          ),
-                          child: const Text('Seleccionar'),
-                        ),
-                    ],
-                  ),
-                );
-              }),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _construirConfirmacionRenta() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 16.0),
-      child: Card(
-        elevation: 2,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Confirmar orden de renta',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Confirme el nombre del cliente para registrar la orden y generar el folio oficial.',
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-              ),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF7ED),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFFDBA74)),
+              onChanged: (_) {
+                if (_errorCliente != null) setState(() => _errorCliente = null);
+              },
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                icon: _cargando
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.shopping_bag_outlined),
+                label: Text(_cargando ? 'Apartando herramienta...' : 'Confirmar apartado'),
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  backgroundColor: const Color(0xFFF96302),
+                  foregroundColor: Colors.white,
                 ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.handyman_outlined, size: 20, color: Color(0xFFF96302)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Herramienta seleccionada: ${_herramientaElegida ?? _recomendacion!.eleccion}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFFC2410C),
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                onPressed: (_cargando || _rentaRegistrada != null) ? null : _confirmarRenta,
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _clienteController,
-                decoration: InputDecoration(
-                  labelText: 'Nombre del Cliente',
-                  hintText: 'Ej. Juan Pérez',
-                  errorText: _errorCliente,
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (val) {
-                  if (_errorCliente != null && val.trim().isNotEmpty) {
-                    setState(() {
-                      _errorCliente = null;
-                    });
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  icon: _cargando
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : const Icon(Icons.shopping_bag_outlined),
-                  label: Text(_cargando ? 'Registrando orden...' : 'Confirmar renta'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFF96302),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                  onPressed: (_cargando || _rentaRegistrada != null) ? null : _confirmarRenta,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   Widget _construirVistaExitoRenta() {
+    final renta = _rentaRegistrada!;
     return Card(
       elevation: 3,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFF10B981), width: 2),
-      ),
-      color: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      color: Colors.green.shade50,
       child: Padding(
-        padding: const EdgeInsets.all(24.0),
+        padding: const EdgeInsets.all(20.0),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: const BoxDecoration(
-                color: Color(0xFFD1FAE5),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.check_circle_rounded,
-                color: Color(0xFF059669),
-                size: 56,
-              ),
-            ),
-            const SizedBox(height: 16),
+            Icon(Icons.check_circle, size: 64, color: Colors.green.shade700),
+            const SizedBox(height: 12),
             const Text(
-              '¡Renta Confirmada con Éxito!',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF065F46),
-              ),
-              textAlign: TextAlign.center,
+              '¡Apartado Confirmado!',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 6),
             Text(
-              'Tu orden se registró correctamente y no se generarán cobros duplicados.',
-              style: TextStyle(
-                fontSize: 13,
-                color: Colors.grey.shade600,
-              ),
+              'Presenta este folio en sucursal para pagar y recoger tu equipo:',
               textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey.shade700),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: const Color(0xFFF9FAFB),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade300),
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.green.shade300),
               ),
               child: Column(
                 children: [
-                  const Text(
-                    'CÓDIGO DE FOLIO OFICIAL',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.2,
-                      color: Color(0xFF6B7280),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
+                  const Text('FOLIO DE APARTADO', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  const SizedBox(height: 4),
                   SelectableText(
-                    _rentaRegistrada!.codigoFolio,
+                    renta.codigoFolio,
                     style: const TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w900,
-                      color: Color(0xFF047857),
+                      color: Color(0xFFF96302),
                     ),
                   ),
-                  Text(
-                    'Registro #${_rentaRegistrada!.folio}',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                  ),
+                  Text('Registro #${renta.folio}', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                  const SizedBox(height: 12),
+                  ImagenHerramienta(assetPath: renta.assetImagen, size: 96, borderRadius: 10),
                   const Divider(height: 24),
-                  _filaDetalleTicket('Cliente:', _rentaRegistrada!.cliente),
+                  _filaDetalleTicket('Cliente:', renta.cliente),
                   const SizedBox(height: 8),
-                  _filaDetalleTicket(
-                    'Herramienta:',
-                    '${_rentaRegistrada!.herramientaSugerida} (${_rentaRegistrada!.esKit ? "Kit Completo" : "Individual"})',
-                  ),
+                  _filaDetalleTicket('Herramienta:', '${renta.herramienta} (${renta.marca})'),
                   const SizedBox(height: 8),
-                  _filaDetalleTicket('Duración:', '${_rentaRegistrada!.duracionDias} día(s)'),
+                  _filaDetalleTicket('EPP incluido:', renta.eppRequerido),
                   const SizedBox(height: 8),
-                  _filaDetalleTicket('Estado:', _rentaRegistrada!.estado, esEstado: true),
+                  _filaDetalleTicket('Duración:', '${renta.duracionDias} día(s)'),
+                  const SizedBox(height: 8),
+                  _filaDetalleTicket('Depósito sucursal:', '\$${renta.depositoGarantia.toStringAsFixed(2)} MXN'),
+                  const SizedBox(height: 8),
+                  _filaDetalleTicket('Estado:', renta.estado, esEstado: true),
                   const Divider(height: 24),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Total a Pagar:',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                      ),
+                      const Text('Total renta:', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                       Text(
-                        '\$${_rentaRegistrada!.costoTotal.toStringAsFixed(2)} MXN',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFFF96302),
-                        ),
+                        '\$${renta.costoTotal.toStringAsFixed(2)} MXN',
+                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Colors.blue),
                       ),
                     ],
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                icon: const Icon(Icons.add_shopping_cart_rounded),
-                label: const Text('Realizar otra renta o recomendación'),
+                icon: const Icon(Icons.add_circle_outline),
+                label: const Text('Hacer otra consulta / apartado'),
                 style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                   backgroundColor: const Color(0xFFF96302),
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
                 ),
                 onPressed: () {
                   setState(() {
                     _rentaRegistrada = null;
                     _recomendacion = null;
-                    _herramientaElegida = null;
                     _clienteController.clear();
                     _error = '';
                   });
@@ -717,22 +678,20 @@ class _RecomendadorScreenState extends State<RecomendadorScreen> {
     );
   }
 
-  Widget _filaDetalleTicket(String etiqueta, String valor, {bool esEstado = false}) {
+  Widget _filaDetalleTicket(String label, String valor, {bool esEstado = false}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          etiqueta,
-          style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
-        ),
+        Text(label, style: TextStyle(color: Colors.grey.shade700, fontWeight: FontWeight.w500)),
+        const SizedBox(width: 12),
         Flexible(
           child: Text(
             valor,
-            textAlign: TextAlign.end,
+            textAlign: TextAlign.right,
             style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: esEstado ? const Color(0xFF047857) : Colors.black87,
+              fontWeight: FontWeight.bold,
+              color: esEstado ? Colors.green.shade700 : Colors.black87,
             ),
           ),
         ),

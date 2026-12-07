@@ -81,29 +81,34 @@ class _AsistenteScreenState extends State<AsistenteScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Expanded(
-          child: ListView.builder(
-            controller: _scroll,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            itemCount: _mensajes.length,
-            itemBuilder: (context, index) {
-              final m = _mensajes[index];
-              return _construirBurbuja(m);
-            },
-          ),
-        ),
-        if (_cargando)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 4),
-            child: LinearProgressIndicator(
-              color: Color(0xFFF96302),
-              backgroundColor: Color(0xFFF5F2EB),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView.builder(
+                controller: _scroll,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                itemCount: _mensajes.length,
+                itemBuilder: (context, index) {
+                  final m = _mensajes[index];
+                  return _construirBurbuja(m);
+                },
+              ),
             ),
-          ),
-        _construirBarraTexto(),
-      ],
+            if (_cargando)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 4),
+                child: LinearProgressIndicator(
+                  color: Color(0xFFF96302),
+                  backgroundColor: Color(0xFFF5F2EB),
+                ),
+              ),
+            _construirBarraTexto(),
+          ],
+        ),
+      ),
     );
   }
 
@@ -115,7 +120,7 @@ class _AsistenteScreenState extends State<AsistenteScreen> {
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.75,
+          maxWidth: (MediaQuery.of(context).size.width * 0.78).clamp(220.0, 520.0),
         ),
         decoration: BoxDecoration(
           color: esUsuario ? const Color(0xFFF96302) : Colors.white,

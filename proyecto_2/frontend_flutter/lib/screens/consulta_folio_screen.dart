@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/renta.dart';
 import '../services/api_service.dart';
+import '../widgets/imagen_herramienta.dart';
 
 class ConsultaFolioScreen extends StatefulWidget {
   const ConsultaFolioScreen({super.key});
@@ -10,10 +11,11 @@ class ConsultaFolioScreen extends StatefulWidget {
 }
 
 class _ConsultaFolioScreenState extends State<ConsultaFolioScreen> {
-  final TextEditingController _folioController = TextEditingController(text: '1');
+  final TextEditingController _folioController = TextEditingController();
   bool _cargando = false;
   Renta? _renta;
   String _error = '';
+  String _aviso = '';
 
   Future<void> _buscarFolio() async {
     final folioText = _folioController.text.trim();
@@ -25,6 +27,7 @@ class _ConsultaFolioScreenState extends State<ConsultaFolioScreen> {
     setState(() {
       _cargando = true;
       _error = '';
+      _aviso = '';
       _renta = null;
     });
 
@@ -42,12 +45,37 @@ class _ConsultaFolioScreenState extends State<ConsultaFolioScreen> {
     }
   }
 
+  Future<void> _registrarDevolucion() async {
+    if (_renta == null || _cargando) return;
+    setState(() {
+      _cargando = true;
+      _error = '';
+      _aviso = '';
+    });
+    try {
+      final actualizada = await ApiService.devolverRenta(_renta!.codigoFolio);
+      setState(() {
+        _renta = actualizada;
+        _aviso = 'Devolución registrada. El inventario de "${actualizada.herramienta}" aumentó +1.';
+        _cargando = false;
+      });
+    } catch (e) {
+      setState(() {
+        _error = e.toString().replaceFirst('Exception: ', '');
+        _cargando = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Card(
@@ -69,8 +97,8 @@ class _ConsultaFolioScreenState extends State<ConsultaFolioScreen> {
                           child: TextField(
                             controller: _folioController,
                             decoration: const InputDecoration(
-                              labelText: 'Número o Código de Folio',
-                              hintText: 'Ej. 1 o DEM-202611-0005',
+                              labelText: 'Código de Folio',
+                              hintText: 'Ej. PER-202612-0001',
                               border: OutlineInputBorder(),
                             ),
                           ),
@@ -80,8 +108,7 @@ class _ConsultaFolioScreenState extends State<ConsultaFolioScreen> {
                           icon: const Icon(Icons.search),
                           label: const Text('Buscar'),
                           style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 16),
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                             backgroundColor: const Color(0xFFF96302),
                             foregroundColor: Colors.white,
                           ),
@@ -125,6 +152,20 @@ class _ConsultaFolioScreenState extends State<ConsultaFolioScreen> {
                 ),
               ),
 
+            if (_aviso.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8.0),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.green.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.green.shade200),
+                  ),
+                  child: Text(_aviso, style: TextStyle(color: Colors.green.shade900)),
+                ),
+              ),
+
             if (_renta != null) ...[
               const SizedBox(height: 16),
               Card(
@@ -151,79 +192,103 @@ class _ConsultaFolioScreenState extends State<ConsultaFolioScreen> {
                               ),
                               Text(
                                 'Registro #${_renta!.folio}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey.shade600,
-                                ),
+                                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                               ),
                             ],
                           ),
                           Chip(
                             label: Text(_renta!.estado),
-                            backgroundColor: Colors.green.shade100,
+                            backgroundColor: _renta!.estado == 'Devuelto'
+                                ? Colors.blue.shade100
+                                : Colors.green.shade100,
                             labelStyle: TextStyle(
-                              color: Colors.green.shade800,
+                              color: _renta!.estado == 'Devuelto'
+                                  ? Colors.blue.shade900
+                                  : Colors.green.shade800,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                         ],
                       ),
                       const Divider(),
+                      if (_renta!.herramientaId > 0) ...[
+                        Row(
+                          children: [
+                            ImagenHerramienta(assetPath: _renta!.assetImagen, size: 72, borderRadius: 10),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${_renta!.herramienta} (${_renta!.marca})',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                  ),
+                                  Text(
+                                    '${_renta!.categoria} / ${_renta!.subcategoria}',
+                                    style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       _itemFila('Cliente:', _renta!.cliente),
-                      _itemFila('Herramienta:', _renta!.herramientaSugerida),
-                      _itemFila('Tipo:', _renta!.esKit ? 'Kit de Trabajo' : 'Herramienta Individual'),
-                      _itemFila('Trabajo registrado:', _renta!.tipoTrabajo),
-                      _itemFila('Duración:', '${_renta!.duracionDias} días'),
-                      _itemFila('Costo total:', '\$${_renta!.costoTotal.toStringAsFixed(2)} MXN'),
+                      _itemFila('Duración:', '${_renta!.duracionDias} día(s)'),
+                      _itemFila('Costo de renta:', '\$${_renta!.costoTotal.toStringAsFixed(2)} MXN'),
+                      _itemFila('Depósito (reembolsable):', '\$${_renta!.depositoGarantia.toStringAsFixed(2)} MXN'),
+                      if (_renta!.eppRequerido.isNotEmpty)
+                        _itemFila('EPP requerido:', _renta!.eppRequerido),
                       _itemFila('Confianza del modelo:', '${(_renta!.confianzaModelo * 100).toInt()}%'),
                       _itemFila('¿Regla intervino?:', _renta!.corregidoPorReglas ? 'Sí' : 'No'),
-                      if (_renta!.motivoRegla.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8.0),
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            color: Colors.amber.shade50,
-                            child: Text(
-                              'Motivo: ${_renta!.motivoRegla}',
-                              style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
-                            ),
+                      if (_renta!.motivoRegla.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Motivo registrado:',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                        Text(
+                          _renta!.motivoRegla,
+                          style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+                        ),
+                      ],
+                      if (_renta!.estado != 'Devuelto') ...[
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _cargando ? null : _registrarDevolucion,
+                            icon: const Icon(Icons.assignment_return),
+                            label: const Text('Registrar devolución en sucursal'),
                           ),
                         ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Fecha: ${_renta!.fechaCreacion}',
-                        style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                      ),
+                      ],
                     ],
                   ),
                 ),
               ),
             ],
           ],
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _itemFila(String etiqueta, String valor) {
+  Widget _itemFila(String label, String valor) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4.0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 140,
-            child: Text(
-              etiqueta,
-              style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFF475569)),
-            ),
+            width: 155,
+            child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
-          Expanded(
-            child: Text(
-              valor,
-              style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
-            ),
-          ),
+          Expanded(child: Text(valor)),
         ],
       ),
     );

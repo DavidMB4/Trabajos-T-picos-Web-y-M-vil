@@ -18,7 +18,7 @@ Con esto se evita el tener scripts sueltos por todos lados donde cada archivo te
 
 ### Repository (Repositorio de Datos)
 
-Esta en `rentas/models.py` con las clases de `Herramienta` y `Renta`. Aqui en lugar de escribir consultas SQL a mano como `SELECT` o `INSERT`, usamos el propio ORM que ya trae Django como `Herramienta.objects.all()` o `Renta.objects.create(...)` para guardar y consultar los datos en la base de datos de SQLite.
+Esta en `rentas/models.py` con las clases `Categoria`, `Subcategoria`, `Herramienta` y `Renta` conectadas por llaves foraneas. Aqui en lugar de escribir consultas SQL a mano, usa el propio ORM que ya trae Django como `Herramienta.objects.select_related(...)` o `Renta.objects.create(...)` dentro de transacciones atomicas (`transaction.atomic()`) para descontar o devolver stock en la base de datos de SQLite.
 
 Con esto se evita escribir codigo SQL directo adentro de las vistas lo que ayuda a que no haya inyecciones SQL, tambien si luego se cambia de SQLite a otra base de datos como Postgres o MySQL no se tiene que modificar nada de las vistas por que los modelos se encargan de traducir todo.
 
@@ -26,9 +26,10 @@ Con esto se evita escribir codigo SQL directo adentro de las vistas lo que ayuda
 
 ### Strategy (Estrategia)
 
-Esta en `rentas/reglas.py` y `rentas/recomendador.py`. Aqui la decision de que herramienta recomendar se divide en dos partes, primero el arbol de decision calcula que probabilidad tiene cada opcion segun los datos que puso el usuario, y luego pasa por las reglas del negocio donde se checa si la opcion es segura o si por ejemplo es principiante y necesita equipo de proteccion o si dura mas de 3 dias y conviene darle el kit.
+Esta en `rentas/reglas.py` y `rentas/recomendador.py`. Aqui la decision de que herramienta recomendar se divide en dos partes:
+wprimero el arbol de decision rankea las 4 gamas de la subcategoria segun la necesidad del trabajo, por ejemplo inalambrica si no hay toma de corriente vs electrica potente si hay luz varios dias, y luego pasa por las reglas del negocio donde se valida el stock vivo en SQLite y restricciones de seguridad, como bloquear herramientas de riesgo alto para principiantes o de gasolina en interiores cerrados.
 
-Con esto se evita tener un archivo lleno de un monton de `if` y `else` adentro de las vistas, y tambien evita el sobreajustar el arbol de Machine Learning intentando que se aprenda reglas humanas de seguridad a la fuerza, si alguna regla de la tienda cambia solo se mueve ese archivo y ya no se tiene que volver a entrenar el arbol.
+Con esto se evita duplicar en codigo lo mismo que ya viene en el CSV de entrenamiento, y permite que las politicas de seguridad o la disponibilidad de inventario en tienda cambien en tiempo real sin tener que reentrenar el arbol.
 
 ---
 

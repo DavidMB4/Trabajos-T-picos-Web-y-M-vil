@@ -42,6 +42,25 @@ class ApiService {
     return 'Ocurrió un problema de conexión. Inténtelo más tarde.';
   }
 
+  // categorias y subcategorias
+  static Future<List<Map<String, dynamic>>> getCategorias() async {
+    try {
+      final uri = Uri.parse('$baseUrl/api/categorias/');
+      final response = await http.get(uri).timeout(const Duration(seconds: 15));
+
+      if (response.statusCode == 200) {
+        final data = json.decode(utf8.decode(response.bodyBytes));
+        final List lista = data['categorias'] as List? ?? [];
+        return lista.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      } else {
+        throw Exception('No se pudieron cargar las categorías.');
+      }
+    } catch (e) {
+      debugPrint('Error getCategorias: $e');
+      throw Exception(formatearError(e));
+    }
+  }
+
   // catalogo
   static Future<List<Herramienta>> getCatalogo({String? categoria}) async {
     try {
@@ -120,10 +139,31 @@ class ApiService {
       } else if (response.statusCode == 404) {
         throw Exception('No se encontró ninguna renta con el folio $folioStr.');
       } else {
-        throw Exception('No se pudo consultar el folio. Inténtelo más tarde.');
+        final error = json.decode(utf8.decode(response.bodyBytes));
+        throw Exception(error['error'] ?? 'No se pudo consultar el folio. Inténtelo más tarde.');
       }
     } catch (e) {
       debugPrint('Error consultarFolio: $e');
+      throw Exception(formatearError(e));
+    }
+  }
+
+  // devolver renta y liberar stock
+  static Future<Renta> devolverRenta(dynamic folio) async {
+    try {
+      final folioStr = folio.toString().trim();
+      final uri = Uri.parse('$baseUrl/api/rentas/$folioStr/devolver/');
+      final response = await http.post(uri).timeout(const Duration(seconds: 15));
+
+      if (response.statusCode == 200) {
+        final data = json.decode(utf8.decode(response.bodyBytes));
+        return Renta.fromJson(data as Map<String, dynamic>);
+      } else {
+        final error = json.decode(utf8.decode(response.bodyBytes));
+        throw Exception(error['error'] ?? 'No se pudo registrar la devolución.');
+      }
+    } catch (e) {
+      debugPrint('Error devolverRenta: $e');
       throw Exception(formatearError(e));
     }
   }
