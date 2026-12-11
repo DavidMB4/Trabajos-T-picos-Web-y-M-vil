@@ -81,11 +81,26 @@ def es_pregunta_como_rentar(texto):
     return any(f in t for f in frases)
 
 
+UMBRAL_CONFIANZA = 0.40
+
+
 def responder(mensaje):
     modelo = cargar_modelo()
-    intencion = modelo.predict([mensaje])[0]
+    probabilidades = modelo.predict_proba([mensaje])[0]
+    idx_max = int(probabilidades.argmax())
+    intencion = str(modelo.classes_[idx_max])
+    confianza = float(probabilidades[idx_max])
 
     cat_slug, cat_nombre = detectar_categoria(mensaje)
+    codigo_folio = sacar_folio(mensaje)
+
+    if (
+        confianza < UMBRAL_CONFIANZA
+        and cat_slug is None
+        and codigo_folio is None
+        and not es_pregunta_como_rentar(mensaje)
+    ):
+        intencion = "fuera_dominio"
 
     if intencion == "como_rentar" or es_pregunta_como_rentar(mensaje):
         respuesta = (

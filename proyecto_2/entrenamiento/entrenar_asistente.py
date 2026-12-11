@@ -13,6 +13,13 @@ BASE = Path(__file__).parent
 DATOS = BASE / "preguntas_comprador.csv"
 SALIDA = BASE.parent / "rentas" / "modelo_asistente.joblib"
 
+# palabras de relleno que no aportan intencion (conservamos como, que, donde, cual)
+PALABRAS_VACIAS = [
+    "un", "una", "unos", "unas", "el", "la", "los", "las",
+    "de", "del", "en", "y", "o", "a", "mi", "tu", "su",
+    "me", "te", "se", "por", "para", "con", "es", "al", "lo",
+]
+
 
 def main():
     datos = pd.read_csv(DATOS)
@@ -24,7 +31,7 @@ def main():
     )
 
     modelo = Pipeline([
-        ("tfidf", TfidfVectorizer(ngram_range=(1, 2))),
+        ("tfidf", TfidfVectorizer(ngram_range=(1, 2), stop_words=PALABRAS_VACIAS)),
         ("clf", LogisticRegression(max_iter=1000, C=5.0)),
     ])
 

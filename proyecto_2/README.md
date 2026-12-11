@@ -14,7 +14,7 @@ Segunda versión del sistema de renta de herramientas. Partiendo de la base del 
 El sistema completo integra:
 
 - **Backend API REST (Django + SQLite):** Catálogo relacional de **4 categorías, 8 subcategorías y 32 herramientas** 4 gamas por subcategoría: hogar, inalámbrica portátil, eléctrica potente e industrial, persistencia de rentas ligadas por `ForeignKey` con descuento y devolución real de stock (`transaction.atomic()`), idempotencia de 20s, recomendador híbrido (Árbol de Decisión + Reglas vivas de stock y seguridad) y asistente inteligente (`modelo_asistente.joblib`).
-- **Frontend Cliente (Flutter Web / Android):** Aplicación interactiva de 4 pestañas: Recomendador (con categoría/subcategoría en cascada), Catálogo (con modal de detalle completo), Buscar Folio (con registro de devolución) y el Chat del Asistente.
+- **Frontend Cliente (Flutter Web):** Aplicación interactiva de 4 pestañas: Recomendador (con categoría/subcategoría en cascada), Catálogo (con modal de detalle completo), Buscar Folio (con registro de devolución) y el Chat del Asistente.
 - **Documentación:**
   - **[PATRONES.md](./PATRONES.md):** Análisis de patrones de software actualizado (Adapter, Separación cliente/servidor, Recomendador vs. Asistente, MVC, etc.).
 
@@ -120,6 +120,6 @@ Si un usuario selecciona **Construccion -> Demoledores**, intensidad **pesado**,
 
 ## 7. Enfoque del asistente y métricas de prueba
 
-El asistente usa un clasificador de intenciones propio entrenado offline (`entrenar_asistente.py` con `TfidfVectorizer` + `LogisticRegression` sobre `entrenamiento/preguntas_comprador.csv`), guardado en `rentas/modelo_asistente.joblib`. Al ejecutar `entrenar_asistente.py` con 90 ejemplos balanceados (15 por intención), la evaluación en prueba obtiene **79% de exactitud** (`weighted avg F1: 0.77`), mientras que `entrenar_arbol.py` (`RandomForestClassifier` sobre 440 registros) obtiene **70.0%** en prueba cruzada por el traslape realista de casos frontera.
+El asistente usa un clasificador de intenciones propio entrenado offline (`entrenar_asistente.py` con `TfidfVectorizer` + `LogisticRegression` sobre `entrenamiento/preguntas_comprador.csv`), guardado en `rentas/modelo_asistente.joblib`. Al ejecutar `entrenar_asistente.py` con 90 ejemplos balanceados (15 por intención), la evaluación en prueba obtiene **89% de exactitud** (`weighted avg F1: 0.88`), mientras que `entrenar_arbol.py` (`RandomForestClassifier` sobre 440 registros) obtiene **70.0%** en prueba cruzada por el traslape realista de casos frontera.
 
 El modelo solo clasifica la intención del mensaje (`saludo`, `catalogo`, `rastreo_folio`, `como_rentar`, `pregunta_recomendador` o `fuera_dominio`) y `rentas/asistente.py` consulta directo el ORM de Django para responder con precios, stock o folios reales. Cuando alguien pide una sugerencia o pregunta _"¿por qué me salió X?"_, el asistente no adivina la decisión del dominio sino que orienta y remite a la pestaña del **Recomendador** para que pase por el modelo y las reglas de seguridad.

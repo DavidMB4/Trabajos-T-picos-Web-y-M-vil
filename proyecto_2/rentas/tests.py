@@ -197,6 +197,14 @@ class RentasApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertIn("respuesta", res.json())
 
+        res_fuera = self.client.post(
+            "/api/asistente/",
+            data=json.dumps({"mensaje": "prestame una feria"}),
+            content_type="application/json",
+        )
+        self.assertEqual(res_fuera.status_code, 200)
+        self.assertEqual(res_fuera.json()["intencion"], "fuera_dominio")
+
     def test_estado_api(self):
         res = self.client.get("/")
         self.assertEqual(res.status_code, 200)
